@@ -1,47 +1,75 @@
 const readline = require('readline');
-const db = require('./db');
-require('./events/logger'); // Initialize event logger
+const fs = require('fs');
+const path = require('path');
+const db = require('./db'); // This is your MongoDB index.js
+require('./events/logger');
 
 const rl = readline.createInterface({
   input: process.stdin,
   output: process.stdout
 });
 
-function menu() {
+// Backup folder
+const backupDir = path.join(__dirname, 'backups');
+if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir);
+
+// Backup using MongoDB
+async function backupVault() {
+  const records = await db.listRecords();
+  const timestamp = new Date().toISOString().replace(/:/g, '-');
+  const backupFile = path.join(backupDir, `backup_${timestamp}.json`);
+
+  fs.writeFileSync(backupFile, JSON.stringify(records, null, 2));
+  console.log(`💾 Backup created: ${backupFile}`);
+}
+
+async function menu() {
   console.log(`
 ===== NodeVault =====
 1. Add Record
 2. List Records
 3. Update Record
 4. Delete Record
+6. Search Records
+7. Sort Records
+8. Export Data
+9. View Vault Statistics
 5. Exit
 =====================
   `);
 
-  rl.question('Choose option: ', ans => {
+  rl.question('Choose option: ', async ans => {
     switch (ans.trim()) {
+
+      // --- ADD ---
       case '1':
         rl.question('Enter name: ', name => {
-          rl.question('Enter value: ', value => {
-            db.addRecord({ name, value });
+          rl.question('Enter value: ', async value => {
+            await db.addRecord({ name, value });
             console.log('✅ Record added successfully!');
+            await backupVault();
             menu();
           });
         });
         break;
 
-      case '2':
-        const records = db.listRecords();
+      // --- LIST ---
+      case '2': {
+        const records = await db.listRecords();
         if (records.length === 0) console.log('No records found.');
-        else records.forEach(r => console.log(`ID: ${r.id} | Name: ${r.name} | Value: ${r.value}`));
+        else records.forEach(r =>
+          console.log(`ID: ${r.id} | Name: ${r.name} | Value: ${r.value}`)
+        );
         menu();
         break;
+      }
 
+      // --- UPDATE ---
       case '3':
         rl.question('Enter record ID to update: ', id => {
           rl.question('New name: ', name => {
-            rl.question('New value: ', value => {
-              const updated = db.updateRecord(Number(id), name, value);
+            rl.question('New value: ', async value => {
+              const updated = await db.updateRecord(id, name, value);
               console.log(updated ? '✅ Record updated!' : '❌ Record not found.');
               menu();
             });
@@ -49,14 +77,108 @@ function menu() {
         });
         break;
 
+      // --- DELETE ---
       case '4':
-        rl.question('Enter record ID to delete: ', id => {
-          const deleted = db.deleteRecord(Number(id));
+        rl.question('Enter record ID to delete: ', async id => {
+          const deleted = await db.deleteRecord(id);
           console.log(deleted ? '🗑️ Record deleted!' : '❌ Record not found.');
+          if (deleted) await backupVault();
           menu();
         });
         break;
 
+      // --- SEARCH ---
+      case '6':
+        rl.question('Enter search keyword (name or ID): ', async keyword => {
+          const records = await db.listRecords();
+          const results = records.filter(r =>
+            r.name.toLowerCase().includes(keyword.toLowerCase()) ||
+            r.id === keyword
+          );
+
+          if (results.length === 0) console.log('No records found.');
+          else {
+            console.log(`Found ${results.length} record(s):`);
+            results.forEach(r =>
+              console.log(`ID: ${r.id} | Name: ${r.name} | Value: ${r.value}`)
+            );
+          }
+          menu();
+        });
+        break;
+
+      // --- SORT ---
+      case '7':
+        rl.question('Sort by (name/date): ', field => {
+          rl.question('Order (asc/desc): ', async order => {
+            const records = await db.listRecords();
+            let sorted = [...records];
+
+            if (field.toLowerCase() === 'name') {
+              sorted.sort((a, b) => a.name.localeCompare(b.name));
+            } else if (field.toLowerCase() === 'date') {
+              sorted.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+            }
+
+            if (order.toLowerCase() === 'desc') sorted.reverse();
+
+            sorted.forEach(r =>
+              console.log(`ID: ${r.id} | Name: ${r.name} | Value: ${r.value}`)
+            );
+
+            menu();
+          });
+        });
+        break;
+
+      // --- EXPORT ---
+      case '8': {
+        const data = await db.listRecords();
+        const exportFile = path.join(__dirname, 'export.txt');
+
+        const header = `Exported at: ${new Date().toLocaleString()}\nTotal Records: ${data.length}\n\n`;
+        const content = data
+          .map(r => `ID: ${r.id} | Name: ${r.name} | Value: ${r.value}`)
+          .join('\n');
+
+        fs.writeFileSync(exportFile, header + content);
+        console.log(`✅ Data exported to ${exportFile}`);
+        menu();
+        break;
+      }
+
+      // --- STATISTICS ---
+      case '9': {
+        const allRecords = await db.listRecords();
+
+        if (allRecords.length === 0) {
+          console.log("No records found.");
+          return menu();
+        }
+
+        const lastModified = new Date(Math.max(...allRecords.map(r => new Date(r.createdAt))));
+        const longestName = allRecords.reduce((a, b) =>
+          a.name.length > b.name.length ? a : b
+        );
+        const dates = allRecords.map(r => new Date(r.createdAt));
+        const earliest = new Date(Math.min(...dates));
+        const latest = new Date(Math.max(...dates));
+
+        console.log(`
+Vault Statistics:
+-------------------------
+Total Records: ${allRecords.length}
+Last Modified: ${lastModified}
+Longest Name: ${longestName.name} (${longestName.name.length} chars)
+Earliest Record: ${earliest.toLocaleString()}
+Latest Record: ${latest.toLocaleString()}
+        `);
+
+        menu();
+        break;
+      }
+
+      // --- EXIT ---
       case '5':
         console.log('👋 Exiting NodeVault...');
         rl.close();
@@ -70,3 +192,4 @@ function menu() {
 }
 
 menu();
+

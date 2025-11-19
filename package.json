@@ -1,6 +1,10 @@
 {
   "dependencies": {
     "dotenv": "^17.2.3",
+<<<<<<< HEAD
     "mongoose": "^8.19.4"
+=======
+    "mongoose": "^8.20.0"
+>>>>>>> feature/v1
   }
 }
