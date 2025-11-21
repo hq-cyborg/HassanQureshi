@@ -1,9 +1,46 @@
 const readline = require('readline');
 const fs = require('fs');
 const path = require('path');
-const db = require('./db'); // This is your MongoDB index.js
+const db = require('./db'); // MongoDB functions
 require('./events/logger');
 
+const express = require('express');
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(express.json());
+
+// --- HTTP routes to view records ---
+app.get('/records', async (req, res) => {
+  try {
+    const records = await db.listRecords();
+    console.log(`📥 [HTTP GET] /records - ${records.length} records sent`);
+    res.json(records);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+app.get('/records/:id', async (req, res) => {
+  try {
+    const records = await db.listRecords();
+    const record = records.find(r => r.id === req.params.id);
+    console.log(`📥 [HTTP GET] /records/${req.params.id}`);
+    if (!record) return res.status(404).json({ error: 'Record not found' });
+    res.json(record);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// --- Start HTTP server ---
+app.listen(PORT, () => {
+  console.log(`🚀 NodeVault HTTP server listening on port ${PORT}`);
+});
+
+// --- CLI Interface ---
 const rl = readline.createInterface({
   input: process.stdin,
   output: process.stdout
@@ -23,6 +60,7 @@ async function backupVault() {
   console.log(`💾 Backup created: ${backupFile}`);
 }
 
+// --- CLI Menu ---
 async function menu() {
   console.log(`
 ===== NodeVault =====
@@ -40,8 +78,6 @@ async function menu() {
 
   rl.question('Choose option: ', async ans => {
     switch (ans.trim()) {
-
-      // --- ADD ---
       case '1':
         rl.question('Enter name: ', name => {
           rl.question('Enter value: ', async value => {
@@ -53,7 +89,6 @@ async function menu() {
         });
         break;
 
-      // --- LIST ---
       case '2': {
         const records = await db.listRecords();
         if (records.length === 0) console.log('No records found.');
@@ -64,7 +99,6 @@ async function menu() {
         break;
       }
 
-      // --- UPDATE ---
       case '3':
         rl.question('Enter record ID to update: ', id => {
           rl.question('New name: ', name => {
@@ -77,7 +111,6 @@ async function menu() {
         });
         break;
 
-      // --- DELETE ---
       case '4':
         rl.question('Enter record ID to delete: ', async id => {
           const deleted = await db.deleteRecord(id);
@@ -87,7 +120,6 @@ async function menu() {
         });
         break;
 
-      // --- SEARCH ---
       case '6':
         rl.question('Enter search keyword (name or ID): ', async keyword => {
           const records = await db.listRecords();
@@ -107,7 +139,6 @@ async function menu() {
         });
         break;
 
-      // --- SORT ---
       case '7':
         rl.question('Sort by (name/date): ', field => {
           rl.question('Order (asc/desc): ', async order => {
@@ -131,7 +162,6 @@ async function menu() {
         });
         break;
 
-      // --- EXPORT ---
       case '8': {
         const data = await db.listRecords();
         const exportFile = path.join(__dirname, 'export.txt');
@@ -147,7 +177,6 @@ async function menu() {
         break;
       }
 
-      // --- STATISTICS ---
       case '9': {
         const allRecords = await db.listRecords();
 
@@ -178,7 +207,6 @@ Latest Record: ${latest.toLocaleString()}
         break;
       }
 
-      // --- EXIT ---
       case '5':
         console.log('👋 Exiting NodeVault...');
         rl.close();
